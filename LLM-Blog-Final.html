@@ -1,0 +1,116 @@
+<html lang="en">
+<head>
+    <title>Web版LLMおもちゃ</title>
+<div id="llm-app"></div>
+
+<script type="module">
+    import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@latest';
+
+    let generator = null;
+    let useWebGPU = false;
+
+    const app = document.getElementById('llm-app');
+
+    async function startLLM() {
+        const startBtn = document.getElementById('startBtn');
+        const status = document.getElementById('status');
+        const inputField = document.getElementById('q');
+
+        startBtn.disabled = true;
+        startBtn.textContent = '読み込み中...Now Reading...';
+        status.innerHTML = '<strong style="color:#0066cc;">モデルをダウンロード中...Now Loading Model...</strong><br><span id="progress-text">初期化しています...Now Initializing</span>';
+
+        try {
+            env.allowRemoteModels = true;
+
+            const options = { 
+                dtype: 'q4',
+                progress_callback: (data) => {
+                    const progressText = document.getElementById('progress-text');
+                    if (!progressText) return;
+
+                    let message = '';
+                    if (data.status === 'downloading' || data.status === 'loading') {
+                        const percent = data.progress !== undefined ? Math.round(data.progress) + '%' : '';
+                        const file = data.file ? data.file.split('/').pop() : 'ファイルFile';
+                        message = `${file} を読み込み中 Reading now ${percent}`;
+                    } else if (data.status === 'init') {
+                        message = `初期化中...Now Initializing`;
+                    } else if (data.status === 'ready') {
+                        message = 'モデル準備完了！Model Ready!';
+                    }
+                    progressText.textContent = message;
+                }
+            };
+
+            if (useWebGPU) options.device = 'webgpu';
+
+            generator = await pipeline('text-generation', 'Xenova/phi-3-mini-4k-instruct', options);
+
+            // 完了
+            startBtn.style.display = 'none';
+            status.innerHTML = '<strong style="color:green;">読み込み完了！Loading Done</strong> 質問をどうぞPlease input your question.';
+            inputField.style.display = 'block';
+            inputField.disabled = false;
+            inputField.placeholder = '質問を入力してEnterキーPush Enter Key After Input';
+            inputField.focus();
+
+        } catch (error) {
+            console.error('エラーError:', error);
+            status.innerHTML = `<strong style="color:red;">読み込み失敗:</strong> ${error.message}`;
+            startBtn.disabled = false;
+            startBtn.textContent = 'もう一度開始Start Once More';
+        }
+    }
+
+    // UI構築
+    app.innerHTML = `
+        <h2 style="margin-top:0;">ブラウザで動くLLM Browser based LLM</h2>
+        
+        <div style="margin:15px 0;">
+            <label>
+                <input type="checkbox" id="gpuSwitch">
+                WebGPUを使うUse WebGPU（高速・不安定な場合ありFast but unstable）
+            </label>
+        </div>
+
+        <button id="startBtn" style="padding:10px 20px; font-size:16px; background:#007bff; color:white; border:none; border-radius:4px; cursor:pointer; margin-bottom:15px;">
+            開始するStart
+        </button>
+
+        <div id="status" style="margin:15px 0; font-weight:bold; min-height:60px; line-height:1.5;"></div>
+
+        <input type="text" id="q" 
+               style="width:90%; padding:10px; font-size:16px; margin:10px 0; display:none;" disabled>
+
+        <div id="result" style="white-space:pre-wrap; min-height:50px; border-top:1px solid #ccc; padding-top:10px; margin-top:20px;"></div>
+    `;
+
+    // ★ここが重要！ onclick属性ではなく、addEventListenerで登録
+    document.getElementById('startBtn').addEventListener('click', startLLM);
+
+    // WebGPUチェックボックスの変更もリスナーで
+    document.getElementById('gpuSwitch').addEventListener('change', function() {
+        useWebGPU = this.checked;
+    });
+
+    // Enterキー送信
+    document.getElementById('q').addEventListener('keypress', async function(e) {
+        if (e.key !== 'Enter' || !this.value.trim() || !generator) return;
+
+        const question = this.value.trim();
+        const result = document.getElementById('result');
+        result.innerHTML += `<p><strong>あなたYou:</strong> ${question}</p><p><strong>AI:</strong> 考え中...Thinking...</p>`;
+        this.value = '';
+
+        const messages = [{ role: 'user', content: question }];
+        const output = await generator(messages, { max_new_tokens: 1000, return_full_text: false });
+        const generated = output[0].generated_text.at(-1)?.content || output[0].generated_text;
+
+        result.innerHTML = result.innerHTML.replace('考え中...Thinking...', generated);
+    });
+</script>
+</head>
+<body>
+</body>
+</html>
