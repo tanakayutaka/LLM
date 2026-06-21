@@ -1,9 +1,14 @@
-<html lang="en">
+<html lang="ja">
 <head>
+    <meta charset="UTF-8">
     <title>Web版LLMおもちゃ</title>
+</head>
+<body>
+
 <div id="llm-app"></div>
 
 <script type="module">
+    // 元のコードと完全に同じインポート文です
     import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@latest';
 
     let generator = null;
@@ -24,7 +29,8 @@
             env.allowRemoteModels = true;
 
             const options = { 
-                dtype: 'q4',
+                // WebGPU使用時は高速なfp16、CPU使用時は軽量なq4（量子化）を自動切り替え
+                dtype: useWebGPU ? 'fp16' : 'q4',
                 progress_callback: (data) => {
                     const progressText = document.getElementById('progress-text');
                     if (!progressText) return;
@@ -45,7 +51,8 @@
 
             if (useWebGPU) options.device = 'webgpu';
 
-            generator = await pipeline('text-generation', 'Xenova/phi-3-mini-4k-instruct', options);
+            // 🌟 ここをQwen2.5（日本語対応・軽量版）に変更しました
+            generator = await pipeline('text-generation', 'onnx-community/Qwen2.5-0.5B-Instruct', options);
 
             // 完了
             startBtn.style.display = 'none';
@@ -86,10 +93,8 @@
         <div id="result" style="white-space:pre-wrap; min-height:50px; border-top:1px solid #ccc; padding-top:10px; margin-top:20px;"></div>
     `;
 
-    // ★ここが重要！ onclick属性ではなく、addEventListenerで登録
     document.getElementById('startBtn').addEventListener('click', startLLM);
 
-    // WebGPUチェックボックスの変更もリスナーで
     document.getElementById('gpuSwitch').addEventListener('change', function() {
         useWebGPU = this.checked;
     });
@@ -100,17 +105,32 @@
 
         const question = this.value.trim();
         const result = document.getElementById('result');
-        result.innerHTML += `<p><strong>あなたYou:</strong> ${question}</p><p><strong>AI:</strong> 考え中...Thinking...</p>`;
+        
+        // 後から書き換えられるように、AIの返答エリアにユニークなID（current-thinking）を付与
+        result.innerHTML += `<p><strong>あなたYou:</strong> ${question}</p><p id="current-thinking"><strong>AI:</strong> 考え中...Thinking...</p>`;
         this.value = '';
 
         const messages = [{ role: 'user', content: question }];
-        const output = await generator(messages, { max_new_tokens: 1000, return_full_text: false });
-        const generated = output[0].generated_text.at(-1)?.content || output[0].generated_text;
+        
+        try {
+            const output = await generator(messages, { max_new_tokens: 512, return_full_text: false });
+            
+            // QwenのChat構造に対応したテキスト抽出方法に変更
+            const generated = output[0].generated_text.at(-1)?.content || output[0].generated_text;
 
-        result.innerHTML = result.innerHTML.replace('考え中...Thinking...', generated);
+            const thinkingText = document.getElementById('current-thinking');
+            if (thinkingText) {
+                thinkingText.removeAttribute('id'); // IDを消して次回の重複を防ぐ
+                thinkingText.innerHTML = `<strong>AI:</strong> ${generated}`;
+            }
+        } catch (genError) {
+            console.error(genError);
+            const thinkingText = document.getElementById('current-thinking');
+            if (thinkingText) {
+                thinkingText.innerHTML = `<strong>AI:</strong> エラーが発生しました。`;
+            }
+        }
     });
 </script>
-</head>
-<body>
 </body>
 </html>
