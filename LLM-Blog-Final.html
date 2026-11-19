@@ -4,133 +4,144 @@
     <title>Web版LLMおもちゃ</title>
 </head>
 <body>
+    <div id="llm-app"></div>
+    <script type="module">
+        import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@latest';
 
-<div id="llm-app"></div>
+        let generator = null;
+        let useWebGPU = false;
+        const app = document.getElementById('llm-app');
 
-<script type="module">
-    // 元のコードと完全に同じインポート文です
-    import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@latest';
+        async function startLLM() {
+            const startBtn = document.getElementById('startBtn');
+            const status = document.getElementById('status');
+            const inputField = document.getElementById('q');
 
-    let generator = null;
-    let useWebGPU = false;
+            startBtn.disabled = true;
+            startBtn.textContent = '読み込み中...Now Reading...';
+            status.innerHTML = '<strong style="color:#0066cc;">モデルをダウンロード中...Now Loading Model...</strong><br><span id="progress-text">初期化しています...Now Initializing</span>';
 
-    const app = document.getElementById('llm-app');
-
-    async function startLLM() {
-        const startBtn = document.getElementById('startBtn');
-        const status = document.getElementById('status');
-        const inputField = document.getElementById('q');
-
-        startBtn.disabled = true;
-        startBtn.textContent = '読み込み中...Now Reading...';
-        status.innerHTML = '<strong style="color:#0066cc;">モデルをダウンロード中...Now Loading Model...</strong><br><span id="progress-text">初期化しています...Now Initializing</span>';
-
-        try {
-            env.allowRemoteModels = true;
-
-            const options = { 
-                // WebGPU使用時は高速なfp16、CPU使用時は軽量なq4（量子化）を自動切り替え
-                dtype: useWebGPU ? 'fp16' : 'q4',
-                progress_callback: (data) => {
-                    const progressText = document.getElementById('progress-text');
-                    if (!progressText) return;
-
-                    let message = '';
-                    if (data.status === 'downloading' || data.status === 'loading') {
-                        const percent = data.progress !== undefined ? Math.round(data.progress) + '%' : '';
-                        const file = data.file ? data.file.split('/').pop() : 'ファイルFile';
-                        message = `${file} を読み込み中 Reading now ${percent}`;
-                    } else if (data.status === 'init') {
-                        message = `初期化中...Now Initializing`;
-                    } else if (data.status === 'ready') {
-                        message = 'モデル準備完了！Model Ready!';
+            try {
+                env.allowRemoteModels = true;
+                const options = {
+                    dtype: useWebGPU ? 'fp16' : 'q4',
+                    progress_callback: (data) => {
+                        const progressText = document.getElementById('progress-text');
+                        if (!progressText) return;
+                        let message = '';
+                        if (data.status === 'downloading' || data.status === 'loading') {
+                            const percent = data.progress !== undefined ? Math.round(data.progress) + '%' : '';
+                            const file = data.file ? data.file.split('/').pop() : 'ファイルFile';
+                            message = `${file} を読み込み中 Reading now ${percent}`;
+                        } else if (data.status === 'init') {
+                            message = `初期化中...Now Initializing`;
+                        } else if (data.status === 'ready') {
+                            message = 'モデル準備完了！Model Ready!';
+                        }
+                        progressText.textContent = message;
                     }
-                    progressText.textContent = message;
-                }
-            };
+                };
 
-            if (useWebGPU) options.device = 'webgpu';
+                if (useWebGPU) options.device = 'webgpu';
 
-            // 🌟 ここをQwen2.5（日本語対応・軽量版）に変更しました
-            generator = await pipeline('text-generation', 'onnx-community/Qwen2.5-0.5B-Instruct', options);
+                // モデルのロード
+                generator = await pipeline('text-generation', 'onnx-community/Qwen3-0.6B-Instruct-ONNX', options);
 
-            // 完了
-            startBtn.style.display = 'none';
-            status.innerHTML = '<strong style="color:green;">読み込み完了！Loading Done</strong> 質問をどうぞPlease input your question.';
-            inputField.style.display = 'block';
-            inputField.disabled = false;
-            inputField.placeholder = '質問を入力してEnterキーPush Enter Key After Input';
-            inputField.focus();
+                // 完了
+                startBtn.style.display = 'none';
+                status.innerHTML = '<strong style="color:green;">読み込み完了！Loading Done</strong> 質問をどうぞPlease input your question.';
+                inputField.style.display = 'block';
+                inputField.disabled = false;
+                inputField.placeholder = '質問を入力してね / Type your question here';
+                inputField.focus();
 
-        } catch (error) {
-            console.error('エラーError:', error);
-            status.innerHTML = `<strong style="color:red;">読み込み失敗:</strong> ${error.message}`;
-            startBtn.disabled = false;
-            startBtn.textContent = 'もう一度開始Start Once More';
+            } catch (error) {
+                console.error('エラーError:', error);
+                status.innerHTML = `<strong style="color:red;">読み込み失敗:</strong> ${error.message}`;
+                startBtn.disabled = false;
+                startBtn.textContent = 'もう一度開始Start Once More';
+            }
         }
-    }
 
-    // UI構築
-    app.innerHTML = `
-        <h2 style="margin-top:0;">ブラウザで動くLLM Browser based LLM</h2>
-        
-        <div style="margin:15px 0;">
-            <label>
-                <input type="checkbox" id="gpuSwitch">
-                WebGPUを使うUse WebGPU（高速・不安定な場合ありFast but unstable）
-            </label>
-        </div>
+        // UI構築
+        app.innerHTML = `
+            <h2 style="margin-top:0;">ブラウザで動くLLM Browser based LLM</h2>
+            <div style="margin:15px 0;">
+                <label>
+                    <input type="checkbox" id="gpuSwitch"> WebGPUを使うUse WebGPU（高速・不安定な場合ありFast but unstable）
+                </label>
+            </div>
+            <button id="startBtn" style="padding:10px 20px; font-size:16px; background:#007bff; color:white; border:none; border-radius:4px; cursor:pointer; margin-bottom:15px;">
+                開始するStart
+            </button>
+            <div id="status" style="margin:15px 0; font-weight:bold; min-height:60px; line-height:1.5;"></div>
+            <input type="text" id="q" style="width:90%; padding:10px; font-size:16px; margin:10px 0; display:none;" disabled>
+            <div id="result" style="white-space:pre-wrap; min-height:50px; border-top:1px solid #ccc; padding-top:10px; margin-top:20px;"></div>
+        `;
 
-        <button id="startBtn" style="padding:10px 20px; font-size:16px; background:#007bff; color:white; border:none; border-radius:4px; cursor:pointer; margin-bottom:15px;">
-            開始するStart
-        </button>
+        document.getElementById('startBtn').addEventListener('click', startLLM);
+        document.getElementById('gpuSwitch').addEventListener('change', function() {
+            useWebGPU = this.checked;
+        });
 
-        <div id="status" style="margin:15px 0; font-weight:bold; min-height:60px; line-height:1.5;"></div>
+        // 簡易的な言語判定関数（ひらがな・カタカナ・漢字が含まれているかで日本語判定）
+        function isJapanese(text) {
+            const jpRegex = /[\u3040-\u30ff\u4e5f-\u9faf]/;
+            return jpRegex.test(text);
+        }
 
-        <input type="text" id="q" 
-               style="width:90%; padding:10px; font-size:16px; margin:10px 0; display:none;" disabled>
+        // Enterキー送信
+        document.getElementById('q').addEventListener('keypress', async function(e) {
+            if (e.key !== 'Enter' || !this.value.trim() || !generator) return;
 
-        <div id="result" style="white-space:pre-wrap; min-height:50px; border-top:1px solid #ccc; padding-top:10px; margin-top:20px;"></div>
-    `;
-
-    document.getElementById('startBtn').addEventListener('click', startLLM);
-
-    document.getElementById('gpuSwitch').addEventListener('change', function() {
-        useWebGPU = this.checked;
-    });
-
-    // Enterキー送信
-    document.getElementById('q').addEventListener('keypress', async function(e) {
-        if (e.key !== 'Enter' || !this.value.trim() || !generator) return;
-
-        const question = this.value.trim();
-        const result = document.getElementById('result');
-        
-        // 後から書き換えられるように、AIの返答エリアにユニークなID（current-thinking）を付与
-        result.innerHTML += `<p><strong>あなたYou:</strong> ${question}</p><p id="current-thinking"><strong>AI:</strong> 考え中...Thinking...</p>`;
-        this.value = '';
-
-        const messages = [{ role: 'user', content: question }];
-        
-        try {
-            const output = await generator(messages, { max_new_tokens: 512, return_full_text: false });
+            const question = this.value.trim();
+            const result = document.getElementById('result');
             
-            // QwenのChat構造に対応したテキスト抽出方法に変更
-            const generated = output[0].generated_text.at(-1)?.content || output[0].generated_text;
+            result.innerHTML += `<p><strong>あなたYou:</strong> ${question}</p><p id="current-thinking"><strong>AI:</strong> 考え中...Thinking...</p>`;
+            this.value = '';
 
-            const thinkingText = document.getElementById('current-thinking');
-            if (thinkingText) {
-                thinkingText.removeAttribute('id'); // IDを消して次回の重複を防ぐ
-                thinkingText.innerHTML = `<strong>AI:</strong> ${generated}`;
+            // 質問の言語を判定してシステムプロンプトを切り替える
+            const userIsJapanese = isJapanese(question);
+            const languageInstruction = userIsJapanese 
+                ? "You are a helpful assistant. Please respond in Japanese." 
+                : "You are a helpful assistant. Please respond in English.";
+
+            // システムプロンプトに言語ルールを適用
+            const prompt = `<|im_start|>system\n${languageInstruction}<|im_end|>\n<|im_start|>user\n${question}<|im_end|>\n<|im_start|>assistant\n`;
+
+            try {
+                const output = await generator(prompt, {
+                    max_new_tokens: 1024,
+                    return_full_text: false,
+                    temperature: 0.7,
+                });
+
+                // 生成されたテキストの抽出
+                let generated = '';
+                if (Array.isArray(output)) {
+                    generated = output[0].generated_text;
+                } else {
+                    generated = output.generated_text;
+                }
+
+                // プロンプト部分が含まれている場合は除去してすっきりさせる
+                if (generated.startsWith(prompt)) {
+                    generated = generated.slice(prompt.length);
+                }
+                
+                const thinkingText = document.getElementById('current-thinking');
+                if (thinkingText) {
+                    thinkingText.removeAttribute('id');
+                    thinkingText.innerHTML = `<strong>AI:</strong> ${generated.trim()}`;
+                }
+            } catch (genError) {
+                console.error(genError);
+                const thinkingText = document.getElementById('current-thinking');
+                if (thinkingText) {
+                    thinkingText.innerHTML = `<strong>AI:</strong> エラーが発生しました。`;
+                }
             }
-        } catch (genError) {
-            console.error(genError);
-            const thinkingText = document.getElementById('current-thinking');
-            if (thinkingText) {
-                thinkingText.innerHTML = `<strong>AI:</strong> エラーが発生しました。`;
-            }
-        }
-    });
-</script>
+        });
+    </script>
 </body>
 </html>
